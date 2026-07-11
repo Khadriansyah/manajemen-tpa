@@ -1,0 +1,168 @@
+<script>
+/**
+ * Kelas (Class) Management Page
+ */
+async function loadKelasPage(container) {
+  container.innerHTML = `
+    <div class="toolbar">
+      <div style="flex:1"></div>
+      <button class="btn btn-primary" onclick="showAddKelasModal()" data-role="admin">
+        <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+        Tambah Kelas
+      </button>
+    </div>
+    <div id="kelas-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:20px;">
+      <div class="page-loading" style="grid-column:1/-1"><span class="loading-spinner"></span></div>
+    </div>
+  `;
+  
+  updateNavigation();
+  loadKelasData();
+}
+
+async function loadKelasData() {
+  const grid = document.getElementById('kelas-grid');
+  grid.innerHTML = '<div class="page-loading" style="grid-column:1/-1;padding:40px"><span class="loading-spinner"></span></div>';
+  
+  try {
+    const result = await callApi('getKelasList');
+    if (result.success && result.data && result.data.length > 0) {
+      let html = '';
+      result.data.forEach(k => {
+        html += `
+          <div class="card" style="cursor:default;">
+            <div class="card-body">
+              <div class="d-flex align-center justify-between mb-2">
+                <h3 style="font-size:1.05rem;font-weight:700;color:var(--gray-900);">${escapeHtml(k.nama_kelas)}</h3>
+                <span class="badge badge-teal">${k.jumlah_santri} santri</span>
+              </div>
+              <p class="text-sm text-muted mb-2">${escapeHtml(k.deskripsi || 'Tidak ada deskripsi')}</p>
+              <p class="text-sm">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--gray-400)" style="vertical-align:middle;margin-right:4px;"><path d="M5 13.18v4L12 21l7-3.82v-4L12 17l-7-3.82zM12 3L1 9l11 6 9-4.91V17h2V9L12 3z"/></svg>
+                <span class="text-muted">${escapeHtml(k.pengajar?.nama_lengkap || 'Belum ditentukan')}</span>
+              </p>
+            </div>
+            <div class="card-footer d-flex justify-between">
+              <button class="btn btn-sm btn-secondary" onclick='showEditKelasModal(${JSON.stringify(k).replace(/'/g,"&#39;")})'>Edit</button>
+              ${App.currentUser?.role === 'admin' ? `<button class="btn btn-sm btn-danger" onclick="confirmDeleteKelas(${k.id},'${escapeHtml(k.nama_kelas)}',${k.jumlah_santri})">Hapus</button>` : ''}
+            </div>
+          </div>
+        `;
+      });
+      grid.innerHTML = html;
+    } else {
+      grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><h3>Belum ada kelas</h3><p>Tambahkan kelas baru untuk memulai.</p></div>';
+    }
+  } catch (e) {
+    grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><h3>Gagal memuat data</h3></div>';
+  }
+}
+
+function showAddKelasModal() {
+  const body = `
+    <div class="form-group">
+      <label>Nama Kelas *</label>
+      <input type="text" id="f-kelas-nama" class="form-control" placeholder="Contoh: Iqro Jilid 1-2">
+    </div>
+    <div class="form-group">
+      <label>Pengajar</label>
+      <select id="f-kelas-pengajar" class="form-control">${pengajarOptions()}</select>
+    </div>
+    <div class="form-group">
+      <label>Deskripsi</label>
+      <textarea id="f-kelas-desk" class="form-control" placeholder="Deskripsi kelas (opsional)"></textarea>
+    </div>
+  `;
+  const footer = `
+    <button class="btn btn-secondary" onclick="closeModal()">Batal</button>
+    <button class="btn btn-primary" onclick="saveKelas()">Simpan</button>
+  `;
+  openModal('Tambah Kelas Baru', body, footer);
+}
+
+function showEditKelasModal(k) {
+  const body = `
+    <input type="hidden" id="f-kelas-id" value="${k.id}">
+    <div class="form-group">
+      <label>Nama Kelas *</label>
+      <input type="text" id="f-kelas-nama" class="form-control" value="${escapeHtml(k.nama_kelas)}">
+    </div>
+    <div class="form-group">
+      <label>Pengajar</label>
+      <select id="f-kelas-pengajar" class="form-control">${pengajarOptions(k.pengajar_id)}</select>
+    </div>
+    <div class="form-group">
+      <label>Deskripsi</label>
+      <textarea id="f-kelas-desk" class="form-control">${escapeHtml(k.deskripsi || '')}</textarea>
+    </div>
+  `;
+  const footer = `
+    <button class="btn btn-secondary" onclick="closeModal()">Batal</button>
+    <button class="btn btn-primary" onclick="saveKelas(true)">Update</button>
+  `;
+  openModal('Edit Kelas', body, footer);
+}
+
+async function saveKelas(isEdit) {
+  const data = {
+    nama_kelas: document.getElementById('f-kelas-nama').value,
+    pengajar_id: document.getElementById('f-kelas-pengajar').value || null,
+    deskripsi: document.getElementById('f-kelas-desk').value
+  };
+  
+  if (!data.nama_kelas) {
+    showToast('Nama kelas wajib diisi.', 'error');
+    return;
+  }
+  
+  try {
+    let result;
+    if (isEdit) {
+      data.id = document.getElementById('f-kelas-id').value;
+      result = await callApi('updateKelas', data);
+    } else {
+      result = await callApi('addKelas', data);
+    }
+    
+    if (result.success) {
+      closeModal();
+      showToast(isEdit ? 'Kelas diupdate.' : 'Kelas baru ditambahkan.', 'success');
+      loadKelasData();
+      loadCommonData();
+    } else {
+      showToast(result.error, 'error');
+    }
+  } catch (e) {
+    showToast('Error: ' + e.toString(), 'error');
+  }
+}
+
+function confirmDeleteKelas(id, nama, count) {
+  if (count > 0) {
+    showToast('Tidak dapat menghapus kelas yang masih memiliki santri aktif.', 'warning');
+    return;
+  }
+  const body = `<p>Apakah Anda yakin ingin menghapus kelas <strong>${escapeHtml(nama)}</strong>?</p>`;
+  const footer = `
+    <button class="btn btn-secondary" onclick="closeModal()">Batal</button>
+    <button class="btn btn-danger" onclick="doDeleteKelas(${id})">Ya, Hapus</button>
+  `;
+  openModal('Konfirmasi Hapus', body, footer);
+}
+
+async function doDeleteKelas(id) {
+  try {
+    const result = await callApi('deleteKelas', { id });
+    if (result.success) {
+      closeModal();
+      showToast('Kelas berhasil dihapus.', 'success');
+      loadKelasData();
+      loadCommonData();
+    } else {
+      showToast(result.error, 'error');
+    }
+  } catch (e) {
+    showToast('Error: ' + e.toString(), 'error');
+  }
+}
+</script>

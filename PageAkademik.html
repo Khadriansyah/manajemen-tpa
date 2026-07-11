@@ -1,0 +1,247 @@
+<script>
+/**
+ * Akademik (Academic Progress) Page
+ */
+async function loadAkademikPage(container) {
+  container.innerHTML = `
+    <div class="card mb-3">
+      <div class="card-body">
+        <div class="d-flex align-center gap-2 flex-wrap">
+          <div class="form-group" style="margin-bottom:0;min-width:180px;">
+            <label>Pilih Kelas</label>
+            <select id="akd-kelas" class="form-control" onchange="loadAkademikSantriList()">
+              <option value="">-- Pilih Kelas --</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom:0;min-width:200px;">
+            <label>Pilih Santri</label>
+            <select id="akd-santri" class="form-control" onchange="loadAkademikProgress()">
+              <option value="">-- Pilih Santri --</option>
+            </select>
+          </div>
+          <div style="align-self:flex-end;">
+            <button class="btn btn-primary" onclick="showAddProgressModal()" id="btn-add-progress" disabled>
+              <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+              Input Progress
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <div id="akademik-content">
+      <div class="empty-state">
+        <svg viewBox="0 0 24 24"><path d="M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4z"/></svg>
+        <h3>Pilih santri untuk melihat progress</h3>
+        <p>Pilih kelas dan santri di atas.</p>
+      </div>
+    </div>
+  `;
+  
+  // Populate kelas
+  const kelasSelect = document.getElementById('akd-kelas');
+  App.kelasList.forEach(k => {
+    kelasSelect.innerHTML += `<option value="${k.id}">${escapeHtml(k.nama_kelas)}</option>`;
+  });
+}
+
+async function loadAkademikSantriList() {
+  const kelasId = document.getElementById('akd-kelas').value;
+  const santriSelect = document.getElementById('akd-santri');
+  santriSelect.innerHTML = '<option value="">-- Pilih Santri --</option>';
+  document.getElementById('btn-add-progress').disabled = true;
+  
+  if (!kelasId) return;
+  
+  try {
+    const result = await callApi('getSantriList', { kelasId, status: 'Aktif' });
+    if (result.success && result.data) {
+      result.data.forEach(s => {
+        santriSelect.innerHTML += `<option value="${s.id}">${escapeHtml(s.nama_lengkap)}</option>`;
+      });
+    }
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+async function loadAkademikProgress() {
+  const santriId = document.getElementById('akd-santri').value;
+  const content = document.getElementById('akademik-content');
+  const addBtn = document.getElementById('btn-add-progress');
+  
+  if (!santriId) {
+    content.innerHTML = '<div class="empty-state"><h3>Pilih santri untuk melihat progress</h3></div>';
+    addBtn.disabled = true;
+    return;
+  }
+  
+  addBtn.disabled = false;
+  content.innerHTML = '<div class="page-loading"><span class="loading-spinner"></span></div>';
+  
+  try {
+    const [progressResult, rekapResult] = await Promise.all([
+      callApi('getProgressBySantri', { santriId, limit: 30 }),
+      callApi('getRekapAkademik', { santriId })
+    ]);
+    
+    let html = '';
+    
+    // Rekap stats
+    if (rekapResult.success && rekapResult.data) {
+      const r = rekapResult.data;
+      html += `
+        <div class="stats-grid mb-3">
+          <div class="stat-card">
+            <div class="stat-icon teal"><svg viewBox="0 0 24 24"><path d="M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4z"/></svg></div>
+            <div>
+              <div class="stat-value">${r.totalRecord}</div>
+              <div class="stat-label">Total Catatan</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon green"><svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z"/></svg></div>
+            <div>
+              <div class="stat-value">${r.nilaiStats.Lancar + r.nilaiStats.A}</div>
+              <div class="stat-label">Lancar / Nilai A</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon amber"><svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg></div>
+            <div>
+              <div class="stat-value">${r.nilaiStats['Perlu Bimbingan'] + r.nilaiStats['Kurang Lancar']}</div>
+              <div class="stat-label">Perlu Bimbingan</div>
+            </div>
+          </div>
+        </div>
+      `;
+      
+      // Last progress
+      if (r.lastProgress) {
+        html += `<div class="card mb-3"><div class="card-body">
+          <p class="text-sm text-muted mb-1">Capaian Terakhir:</p>
+          <p><strong>${escapeHtml(r.lastProgress.kategori_bacaan)}</strong> — ${escapeHtml(r.lastProgress.detail_capaian || '-')}
+          ${r.lastProgress.nilai ? ` <span class="badge badge-teal">${r.lastProgress.nilai}</span>` : ''}</p>
+        </div></div>`;
+      }
+    }
+    
+    // Progress timeline
+    if (progressResult.success && progressResult.data && progressResult.data.length > 0) {
+      html += `<div class="card"><div class="card-header"><h3>📖 Riwayat Progress</h3></div><div class="card-body">`;
+      html += '<div class="timeline">';
+      
+      progressResult.data.forEach(p => {
+        const nilaiColors = { A: 'success', B: 'info', C: 'warning', Lancar: 'success', 'Kurang Lancar': 'warning', 'Perlu Bimbingan': 'danger' };
+        const nilaiClass = nilaiColors[p.nilai] || 'neutral';
+        
+        html += `
+          <div class="timeline-item">
+            <div class="timeline-date">${formatDate(p.tanggal)} • ${escapeHtml(p.pengajar?.nama_lengkap || '-')}</div>
+            <div class="timeline-content">
+              <div class="d-flex justify-between align-center">
+                <span class="badge badge-teal">${escapeHtml(p.kategori_bacaan)}</span>
+                ${p.nilai ? `<span class="badge badge-${nilaiClass}">${p.nilai}</span>` : ''}
+              </div>
+              <p style="margin-top:8px;font-weight:500;">${escapeHtml(p.detail_capaian || '-')}</p>
+              ${p.catatan ? `<p class="text-sm text-muted mt-1">${escapeHtml(p.catatan)}</p>` : ''}
+            </div>
+          </div>
+        `;
+      });
+      
+      html += '</div></div></div>';
+    } else {
+      html += '<div class="empty-state"><h3>Belum ada progress</h3><p>Klik "Input Progress" untuk mulai mencatat.</p></div>';
+    }
+    
+    content.innerHTML = html;
+  } catch (e) {
+    content.innerHTML = '<div class="empty-state"><h3>Gagal memuat data</h3></div>';
+  }
+}
+
+function showAddProgressModal() {
+  const santriId = document.getElementById('akd-santri').value;
+  if (!santriId) {
+    showToast('Pilih santri terlebih dahulu.', 'warning');
+    return;
+  }
+  
+  const body = `
+    <input type="hidden" id="f-prog-santri" value="${santriId}">
+    <div class="form-group">
+      <label>Tanggal</label>
+      <input type="date" id="f-prog-tanggal" class="form-control" value="${getTodayStr()}">
+    </div>
+    <div class="form-group">
+      <label>Kategori Bacaan *</label>
+      <select id="f-prog-kategori" class="form-control">
+        <option value="">-- Pilih Kategori --</option>
+        <option value="Iqro">Iqro</option>
+        <option value="Al-Quran">Al-Quran</option>
+        <option value="Hafalan Surah">Hafalan Surah</option>
+        <option value="Hafalan Doa">Hafalan Doa</option>
+        <option value="Bacaan Shalat">Bacaan Shalat</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Detail Capaian</label>
+      <input type="text" id="f-prog-detail" class="form-control" placeholder="Contoh: Jilid 3 Halaman 12 / Surah An-Naba Ayat 1-10">
+    </div>
+    <div class="form-group">
+      <label>Nilai</label>
+      <select id="f-prog-nilai" class="form-control">
+        <option value="">-- Pilih Nilai --</option>
+        <option value="A">A (Sangat Baik)</option>
+        <option value="B">B (Baik)</option>
+        <option value="C">C (Cukup)</option>
+        <option value="Lancar">Lancar</option>
+        <option value="Kurang Lancar">Kurang Lancar</option>
+        <option value="Perlu Bimbingan">Perlu Bimbingan</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Catatan</label>
+      <textarea id="f-prog-catatan" class="form-control" placeholder="Catatan tambahan (opsional)"></textarea>
+    </div>
+  `;
+  
+  const footer = `
+    <button class="btn btn-secondary" onclick="closeModal()">Batal</button>
+    <button class="btn btn-primary" onclick="saveProgress()">Simpan</button>
+  `;
+  
+  openModal('Input Progress Akademik', body, footer);
+}
+
+async function saveProgress() {
+  const data = {
+    santri_id: document.getElementById('f-prog-santri').value,
+    pengajar_id: App.currentUser.id,
+    tanggal: document.getElementById('f-prog-tanggal').value,
+    kategori_bacaan: document.getElementById('f-prog-kategori').value,
+    detail_capaian: document.getElementById('f-prog-detail').value,
+    nilai: document.getElementById('f-prog-nilai').value || null,
+    catatan: document.getElementById('f-prog-catatan').value
+  };
+  
+  if (!data.kategori_bacaan) {
+    showToast('Kategori bacaan wajib dipilih.', 'error');
+    return;
+  }
+  
+  try {
+    const result = await callApi('addProgressAkademik', data);
+    if (result.success) {
+      closeModal();
+      showToast('Progress berhasil dicatat.', 'success');
+      loadAkademikProgress();
+    } else {
+      showToast(result.error, 'error');
+    }
+  } catch (e) {
+    showToast('Error: ' + e.toString(), 'error');
+  }
+}
+</script>

@@ -1,0 +1,166 @@
+<script>
+/**
+ * Presensi (Attendance) Page
+ */
+async function loadPresensiPage(container) {
+  container.innerHTML = `
+    <div class="card mb-3">
+      <div class="card-body">
+        <div class="d-flex align-center gap-2 flex-wrap">
+          <div class="form-group" style="margin-bottom:0;min-width:180px;">
+            <label>Pilih Kelas</label>
+            <select id="presensi-kelas" class="form-control" onchange="loadPresensiForm()">
+              <option value="">-- Pilih Kelas --</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom:0;min-width:160px;">
+            <label>Tanggal</label>
+            <input type="date" id="presensi-tanggal" class="form-control" value="${getTodayStr()}" onchange="loadPresensiForm()">
+          </div>
+          <div style="display:flex;gap:8px;align-self:flex-end;">
+            <button class="btn btn-sm btn-outline" onclick="setAllPresensi('Hadir')">✓ Semua Hadir</button>
+            <button class="btn btn-sm btn-secondary" onclick="setAllPresensi('')">Reset</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <div id="presensi-form-area">
+      <div class="empty-state">
+        <svg viewBox="0 0 24 24"><path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/></svg>
+        <h3>Pilih kelas untuk memulai presensi</h3>
+        <p>Pilih kelas dan tanggal di atas untuk menampilkan daftar santri.</p>
+      </div>
+    </div>
+  `;
+  
+  // Populate kelas
+  const kelasSelect = document.getElementById('presensi-kelas');
+  App.kelasList.forEach(k => {
+    kelasSelect.innerHTML += `<option value="${k.id}">${escapeHtml(k.nama_kelas)}</option>`;
+  });
+}
+
+let presensiData = [];
+
+async function loadPresensiForm() {
+  const kelasId = document.getElementById('presensi-kelas').value;
+  const tanggal = document.getElementById('presensi-tanggal').value;
+  const area = document.getElementById('presensi-form-area');
+  
+  if (!kelasId) {
+    area.innerHTML = '<div class="empty-state"><h3>Pilih kelas untuk memulai</h3></div>';
+    return;
+  }
+  
+  area.innerHTML = '<div class="page-loading"><span class="loading-spinner"></span></div>';
+  
+  try {
+    const result = await callApi('getPresensiByDate', { kelasId, tanggal });
+    if (result.success && result.data && result.data.length > 0) {
+      presensiData = result.data;
+      
+      let html = `
+        <div class="card">
+          <div class="card-header">
+            <h3>Daftar Santri (${result.data.length} siswa)</h3>
+            ${result.sudahDiisi ? '<span class="badge badge-success">Sudah diisi</span>' : '<span class="badge badge-warning">Belum diisi</span>'}
+          </div>
+          <div class="card-body" style="padding:16px;">
+            <div class="attendance-grid">
+      `;
+      
+      result.data.forEach((s, i) => {
+        const statuses = ['Hadir', 'Sakit', 'Izin', 'Alfa'];
+        html += `
+          <div class="attendance-row" id="att-row-${s.santri_id}">
+            <span class="student-num">${i + 1}</span>
+            <span class="student-name">${escapeHtml(s.nama_lengkap)}</span>
+            <div class="status-buttons">
+              ${statuses.map(st => {
+                const selected = s.status === st ? ' selected-' + st.toLowerCase() : '';
+                return `<button class="status-btn${selected}" data-santri="${s.santri_id}" data-status="${st}" onclick="selectStatus(${s.santri_id},'${st}',this)">${st}</button>`;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      });
+      
+      html += `
+            </div>
+          </div>
+          <div class="card-footer text-right">
+            <button class="btn btn-primary btn-lg" onclick="submitPresensi()">
+              <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z"/></svg>
+              Simpan Presensi
+            </button>
+          </div>
+        </div>
+      `;
+      
+      area.innerHTML = html;
+    } else {
+      area.innerHTML = '<div class="empty-state"><h3>Tidak ada santri di kelas ini</h3><p>Tambahkan santri ke kelas ini terlebih dahulu.</p></div>';
+    }
+  } catch (e) {
+    area.innerHTML = '<div class="empty-state"><h3>Gagal memuat data</h3><p>' + e.toString() + '</p></div>';
+  }
+}
+
+function selectStatus(santriId, status, btn) {
+  // Update UI
+  const row = document.getElementById('att-row-' + santriId);
+  row.querySelectorAll('.status-btn').forEach(b => {
+    b.className = 'status-btn';
+  });
+  btn.className = 'status-btn selected-' + status.toLowerCase();
+  
+  // Update data
+  const item = presensiData.find(d => d.santri_id === santriId);
+  if (item) item.status = status;
+}
+
+function setAllPresensi(status) {
+  presensiData.forEach(s => {
+    s.status = status;
+    const row = document.getElementById('att-row-' + s.santri_id);
+    if (row) {
+      row.querySelectorAll('.status-btn').forEach(b => {
+        if (status && b.dataset.status === status) {
+          b.className = 'status-btn selected-' + status.toLowerCase();
+        } else {
+          b.className = 'status-btn';
+        }
+      });
+    }
+  });
+}
+
+async function submitPresensi() {
+  const data = presensiData
+    .filter(s => s.status)
+    .map(s => ({ santri_id: s.santri_id, status: s.status }));
+  
+  if (data.length === 0) {
+    showToast('Pilih status kehadiran untuk minimal satu santri.', 'warning');
+    return;
+  }
+  
+  if (data.length < presensiData.length) {
+    const belum = presensiData.length - data.length;
+    if (!confirm(`Ada ${belum} santri yang belum diisi statusnya. Lanjutkan simpan?`)) return;
+  }
+  
+  try {
+    const result = await callApi('inputPresensi', { data, pengajarId: App.currentUser.id });
+    if (result.success) {
+      showToast('Presensi berhasil disimpan! (' + data.length + ' santri)', 'success');
+      loadPresensiForm();
+    } else {
+      showToast(result.error || 'Gagal menyimpan presensi.', 'error');
+    }
+  } catch (e) {
+    showToast('Error: ' + e.toString(), 'error');
+  }
+}
+</script>

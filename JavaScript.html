@@ -1,0 +1,342 @@
+<script>
+/**
+ * ============================================================
+ * SIM-TPA: Core JavaScript — Router, Auth, Utilities
+ * ============================================================
+ */
+
+// ============================================================
+// STATE MANAGEMENT
+// ============================================================
+const App = {
+  currentPage: 'dashboard',
+  currentUser: null,
+  authToken: null,
+  isLoading: false,
+  kelasList: [],
+  pengajarList: []
+};
+
+// ============================================================
+// API HELPER
+// ============================================================
+function callApi(action, params) {
+  return new Promise((resolve, reject) => {
+    google.script.run
+      .withSuccessHandler(result => resolve(result))
+      .withFailureHandler(error => reject(error))
+      .apiRouter(action, params || {});
+  });
+}
+
+// ============================================================
+// AUTHENTICATION
+// ============================================================
+async function handleLogin(e) {
+  e.preventDefault();
+  const username = document.getElementById('login-username').value.trim();
+  const password = document.getElementById('login-password').value;
+  const btn = document.getElementById('login-btn');
+  const errorEl = document.getElementById('login-error');
+  
+  if (!username || !password) {
+    errorEl.textContent = 'Username dan password harus diisi.';
+    errorEl.classList.remove('hidden');
+    return;
+  }
+  
+  btn.disabled = true;
+  btn.innerHTML = '<span class="loading-spinner" style="width:18px;height:18px;border-width:2px;"></span> Memproses...';
+  errorEl.classList.add('hidden');
+  
+  try {
+    const result = await callApi('login', { username, password });
+    if (result.success) {
+      App.authToken = result.data.token;
+      App.currentUser = result.data.user;
+      localStorage.setItem('sim_tpa_token', result.data.token);
+      localStorage.setItem('sim_tpa_user', JSON.stringify(result.data.user));
+      showApp();
+    } else {
+      errorEl.textContent = result.error;
+      errorEl.classList.remove('hidden');
+    }
+  } catch (err) {
+    errorEl.textContent = 'Gagal terhubung ke server: ' + (err.message || err.toString || 'Periksa koneksi internet dan pastikan credentials Supabase sudah dikonfigurasi di Config.gs');
+    errorEl.classList.remove('hidden');
+  }
+  
+  btn.disabled = false;
+  btn.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M11 7L9.6 8.4l2.6 2.6H2v2h10.2l-2.6 2.6L11 17l5-5-5-5zm9 12H12v2h8c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-8v2h8v14z"/></svg> Masuk';
+}
+
+async function checkSession() {
+  const token = localStorage.getItem('sim_tpa_token');
+  const user = localStorage.getItem('sim_tpa_user');
+  
+  if (!token || !user) {
+    showLogin();
+    return;
+  }
+  
+  try {
+    const result = await callApi('verifySession', { token });
+    if (result.success) {
+      App.authToken = token;
+      App.currentUser = JSON.parse(user);
+      showApp();
+    } else {
+      localStorage.removeItem('sim_tpa_token');
+      localStorage.removeItem('sim_tpa_user');
+      showLogin();
+    }
+  } catch (err) {
+    showLogin();
+  }
+}
+
+function logout() {
+  localStorage.removeItem('sim_tpa_token');
+  localStorage.removeItem('sim_tpa_user');
+  App.authToken = null;
+  App.currentUser = null;
+  showLogin();
+  showToast('Berhasil logout.', 'success');
+}
+
+// ============================================================
+// PAGE MANAGEMENT
+// ============================================================
+function showLogin() {
+  document.getElementById('login-page').classList.remove('hidden');
+  document.getElementById('app-page').classList.add('hidden');
+}
+
+function showApp() {
+  document.getElementById('login-page').classList.add('hidden');
+  document.getElementById('app-page').classList.remove('hidden');
+  
+  // Update user info in sidebar
+  updateUserInfo();
+  
+  // Update navigation based on role
+  updateNavigation();
+  
+  // Load initial data
+  loadCommonData();
+  
+  // Navigate to current page
+  const hash = window.location.hash.replace('#', '') || 'dashboard';
+  navigateTo(hash);
+}
+
+function updateUserInfo() {
+  const userNameEl = document.getElementById('sidebar-user-name');
+  const userRoleEl = document.getElementById('sidebar-user-role');
+  const userAvatarEl = document.getElementById('sidebar-user-avatar');
+  
+  if (App.currentUser) {
+    userNameEl.textContent = App.currentUser.namaLengkap;
+    userRoleEl.textContent = App.currentUser.role === 'admin' ? 'Administrator' : 'Pengajar';
+    userAvatarEl.textContent = App.currentUser.namaLengkap.charAt(0).toUpperCase();
+  }
+}
+
+function updateNavigation() {
+  // Hide admin-only menu items for pengajar
+  const adminItems = document.querySelectorAll('[data-role="admin"]');
+  adminItems.forEach(item => {
+    if (App.currentUser && App.currentUser.role !== 'admin') {
+      item.classList.add('hidden');
+    } else {
+      item.classList.remove('hidden');
+    }
+  });
+}
+
+async function loadCommonData() {
+  try {
+    const [kelasResult, pengajarResult] = await Promise.all([
+      callApi('getKelasList'),
+      callApi('getPengajarList', { activeOnly: true })
+    ]);
+    
+    if (kelasResult.success) App.kelasList = kelasResult.data || [];
+    if (pengajarResult.success) App.pengajarList = pengajarResult.data || [];
+  } catch (e) {
+    console.error('Error loading common data:', e);
+  }
+}
+
+function navigateTo(page) {
+  App.currentPage = page;
+  window.location.hash = page;
+  
+  // Update active nav
+  document.querySelectorAll('.nav-item').forEach(item => {
+    item.classList.toggle('active', item.dataset.page === page);
+  });
+  
+  // Load page content
+  const contentArea = document.getElementById('page-content');
+  const pageTitle = document.getElementById('page-title');
+  
+  const pageMap = {
+    'dashboard':  { title: 'Dashboard',            loader: loadDashboard },
+    'santri':     { title: 'Data Santri',           loader: loadSantriPage },
+    'pengajar':   { title: 'Data Pengajar',         loader: loadPengajarPage },
+    'kelas':      { title: 'Data Kelas',            loader: loadKelasPage },
+    'presensi':   { title: 'Presensi Kehadiran',    loader: loadPresensiPage },
+    'akademik':   { title: 'Progress Akademik',     loader: loadAkademikPage },
+    'syahriah':   { title: 'Keuangan & Syahriah',   loader: loadSyahriahPage },
+    'laporan':    { title: 'Laporan',               loader: loadLaporanPage }
+  };
+  
+  const config = pageMap[page] || pageMap['dashboard'];
+  pageTitle.textContent = config.title;
+  
+  // Show loading
+  contentArea.innerHTML = '<div class="page-loading"><span class="loading-spinner"></span><span>Memuat halaman...</span></div>';
+  
+  // Close mobile sidebar
+  closeSidebar();
+  
+  // Load page
+  config.loader(contentArea);
+}
+
+// ============================================================
+// SIDEBAR MOBILE
+// ============================================================
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('open');
+  document.getElementById('sidebar-overlay').classList.toggle('active');
+}
+
+function closeSidebar() {
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('sidebar-overlay').classList.remove('active');
+}
+
+// ============================================================
+// MODAL
+// ============================================================
+function openModal(title, bodyHtml, footerHtml) {
+  const modal = document.getElementById('app-modal');
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-body').innerHTML = bodyHtml;
+  document.getElementById('modal-footer').innerHTML = footerHtml || '';
+  modal.classList.add('active');
+}
+
+function closeModal() {
+  document.getElementById('app-modal').classList.remove('active');
+}
+
+// ============================================================
+// TOAST NOTIFICATIONS
+// ============================================================
+function showToast(message, type) {
+  type = type || 'success';
+  const container = document.getElementById('toast-container');
+  const toast = document.createElement('div');
+  toast.className = 'toast toast-' + type;
+  
+  const icons = {
+    success: '<svg width="20" height="20" viewBox="0 0 24 24" fill="#10B981"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>',
+    error: '<svg width="20" height="20" viewBox="0 0 24 24" fill="#EF4444"><path d="M12 2C6.47 2 2 6.47 2 12s4.47 10 10 10 10-4.47 10-10S17.53 2 12 2zm5 13.59L15.59 17 12 13.41 8.41 17 7 15.59 10.59 12 7 8.41 8.41 7 12 10.59 15.59 7 17 8.41 13.41 12 17 15.59z"/></svg>',
+    warning: '<svg width="20" height="20" viewBox="0 0 24 24" fill="#F59E0B"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>'
+  };
+  
+  toast.innerHTML = (icons[type] || icons.success) + '<span>' + message + '</span>';
+  container.appendChild(toast);
+  
+  setTimeout(() => {
+    toast.classList.add('toast-out');
+    setTimeout(() => toast.remove(), 300);
+  }, 3500);
+}
+
+// ============================================================
+// UTILITY FUNCTIONS
+// ============================================================
+function formatCurrency(amount) {
+  return 'Rp ' + parseFloat(amount).toLocaleString('id-ID');
+}
+
+function formatDate(dateStr) {
+  if (!dateStr) return '-';
+  const months = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Ags','Sep','Okt','Nov','Des'];
+  const d = new Date(dateStr);
+  return d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
+}
+
+function formatDateFull(dateStr) {
+  if (!dateStr) return '-';
+  const months = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+  const d = new Date(dateStr);
+  return d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
+}
+
+function formatPeriode(periode) {
+  if (!periode) return '-';
+  const months = ['','Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+  const parts = periode.split('-');
+  return months[parseInt(parts[1])] + ' ' + parts[0];
+}
+
+function getCurrentPeriode() {
+  const now = new Date();
+  const month = (now.getMonth() + 1).toString().padStart(2, '0');
+  return now.getFullYear() + '-' + month;
+}
+
+function getTodayStr() {
+  const now = new Date();
+  return now.getFullYear() + '-' + (now.getMonth()+1).toString().padStart(2,'0') + '-' + now.getDate().toString().padStart(2,'0');
+}
+
+function debounce(func, wait) {
+  let timeout;
+  return function(...args) {
+    clearTimeout(timeout);
+    timeout = setTimeout(() => func.apply(this, args), wait);
+  };
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function kelasOptions(selected) {
+  let html = '<option value="">-- Pilih Kelas --</option>';
+  App.kelasList.forEach(k => {
+    html += '<option value="' + k.id + '"' + (selected == k.id ? ' selected' : '') + '>' + escapeHtml(k.nama_kelas) + '</option>';
+  });
+  return html;
+}
+
+function pengajarOptions(selected) {
+  let html = '<option value="">-- Pilih Pengajar --</option>';
+  App.pengajarList.forEach(p => {
+    html += '<option value="' + p.id + '"' + (selected == p.id ? ' selected' : '') + '>' + escapeHtml(p.nama_lengkap) + '</option>';
+  });
+  return html;
+}
+
+// ============================================================
+// INITIALIZATION
+// ============================================================
+document.addEventListener('DOMContentLoaded', () => {
+  checkSession();
+  
+  // Hash change listener
+  window.addEventListener('hashchange', () => {
+    if (App.currentUser) {
+      const page = window.location.hash.replace('#', '') || 'dashboard';
+      navigateTo(page);
+    }
+  });
+});
+</script>

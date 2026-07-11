@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SIM-TPA — Sistem Manajemen TPA/TPQ</title>
+  <meta name="description" content="Sistem Manajemen TPA/TPQ Digital untuk administrasi, presensi, progress mengaji, dan keuangan.">
+  <?!= include('Stylesheet'); ?>
+</head>
+<body>
+
+<!-- ============================================================
+     LOGIN PAGE
+     ============================================================ -->
+<div id="login-page" class="login-wrapper">
+  <div class="login-card">
+    <div class="login-logo">
+      <div class="icon-circle">
+        <svg viewBox="0 0 24 24"><path d="M12 3L1 9l4 2.18v6L12 21l7-3.82v-6l2-1.09V17h2V9L12 3zm6.82 6L12 12.72 5.18 9 12 5.28 18.82 9zM17 15.99l-5 2.73-5-2.73v-3.72L12 15l5-2.73v3.72z"/></svg>
+      </div>
+      <h1>SIM-TPA</h1>
+      <p>Sistem Manajemen TPA/TPQ Digital</p>
+    </div>
+    
+    <form onsubmit="handleLogin(event)">
+      <div class="form-group">
+        <label for="login-username">Username</label>
+        <input type="text" id="login-username" class="form-control" placeholder="Masukkan username" autocomplete="username" required>
+      </div>
+      <div class="form-group">
+        <label for="login-password">Password</label>
+        <input type="password" id="login-password" class="form-control" placeholder="Masukkan password" autocomplete="current-password" required>
+      </div>
+      <div id="login-error" class="form-error hidden" style="margin-bottom:16px;text-align:center;"></div>
+      <button type="submit" id="login-btn" class="btn btn-primary btn-lg btn-block">
+        <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20"><path d="M11 7L9.6 8.4l2.6 2.6H2v2h10.2l-2.6 2.6L11 17l5-5-5-5zm9 12H12v2h8c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-8v2h8v14z"/></svg>
+        Masuk
+      </button>
+    </form>
+    
+    <p style="text-align:center;margin-top:24px;font-size:0.78rem;color:var(--gray-400);">
+      &copy; 2026 SIM-TPA v1.0
+    </p>
+  </div>
+</div>
+
+<!-- ============================================================
+     MAIN APPLICATION
+     ============================================================ -->
+<div id="app-page" class="hidden">
+  <div class="app-layout">
+    
+    <?!= include('ComponentNav'); ?>
+    
+    <main class="main-content">
+      <header class="content-header">
+        <div class="d-flex align-center gap-1">
+          <button class="mobile-toggle" onclick="toggleSidebar()">
+            <svg viewBox="0 0 24 24"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
+          </button>
+          <h1 id="page-title">Dashboard</h1>
+        </div>
+        <div class="header-actions" id="header-actions"></div>
+      </header>
+      
+      <div class="content-body" id="page-content">
+        <div class="page-loading">
+          <span class="loading-spinner"></span>
+          <span>Memuat halaman...</span>
+        </div>
+      </div>
+    </main>
+    
+  </div>
+  
+  <?!= include('ComponentModal'); ?>
+</div>
+
+<?!= include('JavaScript'); ?>
+<?!= include('PageDashboard'); ?>
+<?!= include('PageSantri'); ?>
+<?!= include('PagePengajar'); ?>
+<?!= include('PageKelas'); ?>
+<?!= include('PagePresensi'); ?>
+<?!= include('PageAkademik'); ?>
+<?!= include('PageSyahriah'); ?>
+<?!= include('PageLaporan'); ?>
+
+</body>
+</html>
